@@ -101,7 +101,21 @@ create policy "own images delete" on storage.objects
 
 -- ============ 示範影片(後來新增;可單獨執行這一段) ============
 
-alter table public.exercises add column if not exists video_path text not null default '';
+-- 每個動作可有多支影片:存成路徑清單
+alter table public.exercises add column if not exists video_paths text[] not null default '{}';
+
+-- 如果之前已經加過舊的單支欄位 video_path,把裡面的影片搬進清單(沒有那個欄位就什麼都不做)
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'exercises' and column_name = 'video_path') then
+    execute $q$
+      update public.exercises
+         set video_paths = array[video_path]
+       where video_path <> '' and cardinality(video_paths) = 0
+    $q$;
+  end if;
+end $$;
 
 -- 私有 bucket,單檔上限 50MB(Supabase 免費方案上限),只收影片格式
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

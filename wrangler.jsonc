@@ -1,7 +1,8 @@
 {
   "name": "fitness",
   "compatibility_date": "2026-11-04",
+  // 只有 public/ 裡的檔案會變成網站。其他(docs、supabase、README、.git)不會被公開
   "assets": {
-    "directory": "./"
+    "directory": "./public"
   }
 }

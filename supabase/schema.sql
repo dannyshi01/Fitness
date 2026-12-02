@@ -98,3 +98,36 @@ create policy "own images update" on storage.objects
 create policy "own images delete" on storage.objects
   for delete to authenticated
   using (bucket_id = 'exercise-images' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- ============ 示範影片(後來新增;可單獨執行這一段) ============
+
+alter table public.exercises add column if not exists video_path text not null default '';
+
+-- 私有 bucket,單檔上限 50MB(Supabase 免費方案上限),只收影片格式
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('exercise-videos', 'exercise-videos', false, 52428800,
+        array['video/mp4','video/quicktime','video/webm','video/x-m4v','video/3gpp'])
+on conflict (id) do update
+  set file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "own videos read"   on storage.objects;
+drop policy if exists "own videos write"  on storage.objects;
+drop policy if exists "own videos update" on storage.objects;
+drop policy if exists "own videos delete" on storage.objects;
+
+create policy "own videos read" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'exercise-videos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+create policy "own videos write" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'exercise-videos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+create policy "own videos update" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'exercise-videos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+create policy "own videos delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'exercise-videos' and (storage.foldername(name))[1] = (select auth.uid())::text);

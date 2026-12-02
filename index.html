@@ -90,7 +90,9 @@
   .sheet{background:var(--bg); width:100%; max-width:720px; max-height:92vh; overflow:auto;
     border-radius:0; border-top:2px solid var(--rule); padding:18px 16px calc(24px + env(safe-area-inset-bottom));}
   .sheet h3{font-family:var(--display); margin:0 0 4px; font-size:19px; font-weight:800;}
-  .sheethead{display:flex; align-items:center; margin-bottom:10px;}
+  .sheethead{display:flex; align-items:center; gap:12px; margin-bottom:12px;}
+  .sheethead h3{margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .sheethead .btn{flex-shrink:0; min-height:36px;}
   .filters{display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; margin-bottom:12px; -webkit-overflow-scrolling:touch;}
   .filters::-webkit-scrollbar{display:none;}
   .fchip{white-space:nowrap; background:transparent; border:1px solid var(--hair); color:var(--muted);
@@ -118,6 +120,7 @@
   .chev{color:var(--muted); font-size:18px; flex-shrink:0;}
   /* exercise detail view */
   .v-img{width:100%; max-height:280px; object-fit:cover; border-radius:3px; display:block;}
+  .v-vid{width:100%; max-height:70vh; background:#000; border-radius:3px; display:block;}
   .v-video{display:block; text-align:center; text-decoration:none;}
   .v-notes{background:var(--panel); border:1px solid var(--hair); border-left:3px solid var(--accent);
     border-radius:3px; padding:13px 15px; margin-top:12px; line-height:1.75; font-size:14px;}
@@ -125,8 +128,12 @@
   .imgprev{width:100%; max-height:200px; object-fit:cover; border-radius:3px; margin-top:8px; display:block;}
   .imgrow{display:flex; gap:8px; align-items:center; margin-top:6px;}
   .link{color:var(--accent); text-decoration:none; font-weight:600;}
-  .setrow{display:grid; grid-template-columns:1fr 64px 64px auto; gap:8px; align-items:center; margin-bottom:8px;}
-  .setrow input{padding:8px; text-align:center;}
+  .setrow{display:grid; grid-template-columns:minmax(0,1fr) 84px 84px 36px; gap:8px; align-items:center; margin-bottom:8px;}
+  .setrow .btn{width:36px; padding:6px 0; text-align:center;}
+  .setrow input{padding:8px 4px; text-align:center; min-width:0;}
+  .setrow .nm{overflow:hidden; text-overflow:ellipsis;}
+  .sethead{margin-bottom:4px; font-family:var(--display); font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-weight:600; text-align:center;}
+  .sethead span:first-child{text-align:left;}
   .setrow .nm{text-align:left; font-weight:600;}
   .pick{display:flex; align-items:center; gap:10px; padding:11px 2px; border-bottom:1px solid var(--hair);}
   .pick input[type=checkbox]{width:20px; height:20px; accent-color:var(--accent);}
@@ -214,7 +221,7 @@ const CATS = ["胸","背","肩","手臂","腿","臀","核心","全身"];
 const CAT_ORDER = ["胸","背","肩","手臂","腿","臀","核心","全身"];
 const CAT_ICON = {胸:"🫁",背:"🔙",肩:"🦾",手臂:"💪",腿:"🦵",臀:"🍑",核心:"🎯",全身:"🕺",其他:"📦"};
 // 特色標籤(跨肌群的特性,可貼在不同動作上)
-const TAGS = ["爆發跳躍","腳踝穩定","重心轉移","活動度","矯正穩定","進階"];
+const TAGS = ["爆發跳躍","腳踝穩定","重心轉移","活動度","矯正穩定","動作控制","跳躍膝","進階"];
 const TAG_ICON = {爆發跳躍:"⚡",腳踝穩定:"🦶",重心轉移:"⚖️",活動度:"🧘",矯正穩定:"🩹",進階:"🔥"};
 const EQUIP = ["自體重量","啞鈴","槓鈴","機械","滑輪","壺鈴","彈力帶","其他"];
 const SOURCES = ["IG","YouTube","實體課","教練","自己","其他"];
@@ -237,6 +244,9 @@ const FRAMEWORK = [
 const SUPA_URL = "https://zerymfrjnowwjdaqectk.supabase.co";
 const SUPA_KEY = "sb_publishable_kqiAz5Cp_Wk3ZA3VFFttCA_VKQLc1XR";
 const BUCKET = "exercise-images";
+const VIDEO_BUCKET = "exercise-videos";
+const MAX_VIDEO_MB = 50;                    // Supabase 免費方案單檔上限
+const SIGN_TTL = 21600;                     // 簽名網址有效 6 小時
 const CACHE_KEY = "fitness_cache_v1";                                   // 離線時顯示用的上次資料
 const LEGACY_KEYS = ["fitness_data_v3","fitness_data_v2","fitness_data_v1"]; // 舊版存在瀏覽器的資料,首次登入時搬上雲
 let sb = null;
@@ -253,23 +263,27 @@ function uid(){
 const errMsg = err => (err && err.message) ? err.message : String(err);
 
 const rowToEx = r => ({ id:r.id, name:r.name, cats:r.cats||[], tags:r.tags||[], equip:r.equip||"", source:r.source||"",
-  sourceUrl:r.source_url||"", videoUrl:r.video_url||"", imagePath:r.image_path||"", imageData:"", notes:r.notes||"",
+  sourceUrl:r.source_url||"", videoUrl:r.video_url||"", imagePath:r.image_path||"", imageData:"",
+  videoPath:r.video_path||"", videoData:"", notes:r.notes||"",
   createdAt:Date.parse(r.created_at)||Date.now() });
+// video_path 只在有影片(或剛移除影片)時才送出,資料庫還沒加這個欄位時,一般儲存仍然正常
 const exToRow = e => ({ id:e.id, name:e.name, cats:e.cats||[], tags:e.tags||[], equip:e.equip||"", source:e.source||"",
   source_url:e.sourceUrl||"", video_url:e.videoUrl||"", image_path:e.imagePath||"", notes:e.notes||"",
+  ...((e.videoPath||e.videoDirty) ? { video_path:e.videoPath||"" } : {}),
   created_at:new Date(e.createdAt||Date.now()).toISOString(), updated_at:new Date().toISOString() });
 
 function writeCache(){ try{ localStorage.setItem(CACHE_KEY, JSON.stringify({uid:USER.id, db:DB})); }catch(e){} }
 function readCache(){ try{ const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"null"); if(c&&USER&&c.uid===USER.id) return c.db; }catch(e){} return null; }
 
-// 私有 bucket 的圖片要用「有時效的簽名網址」顯示
-async function attachImageUrls(list){
-  const withImg=list.filter(e=>e.imagePath);
-  if(!withImg.length) return;
-  const {data,error}=await sb.storage.from(BUCKET).createSignedUrls(withImg.map(e=>e.imagePath),3600);
+// 私有 bucket 的圖片、影片要用「有時效的簽名網址」顯示
+async function signInto(list, bucket, pathKey, urlKey){
+  const items=list.filter(e=>e[pathKey]);
+  if(!items.length) return;
+  const {data,error}=await sb.storage.from(bucket).createSignedUrls(items.map(e=>e[pathKey]),SIGN_TTL);
   if(error||!data) return;
-  data.forEach(d=>{ const e=withImg.find(x=>x.imagePath===d.path); if(e&&d.signedUrl) e.imageData=d.signedUrl; });
+  data.forEach(d=>{ const e=items.find(x=>x[pathKey]===d.path); if(e&&d.signedUrl) e[urlKey]=d.signedUrl; });
 }
+const attachMediaUrls = async list => { await signInto(list,BUCKET,"imagePath","imageData"); await signInto(list,VIDEO_BUCKET,"videoPath","videoData"); };
 
 async function loadAll(){
   const [ex,me,mi]=await Promise.all([
@@ -282,7 +296,7 @@ async function loadAll(){
   const menus=me.data.map(r=>({ id:r.id, name:r.name, notes:r.notes||"", createdAt:Date.parse(r.created_at)||Date.now(), items:[] }));
   const byId=Object.fromEntries(menus.map(m=>[m.id,m]));
   mi.data.forEach(r=>{ const m=byId[r.menu_id]; if(m) m.items.push({ id:r.id, exId:r.exercise_id, sets:r.sets||"", reps:r.reps||"" }); });
-  await attachImageUrls(exercises);
+  await attachMediaUrls(exercises);
   return { exercises, menus };
 }
 
@@ -294,25 +308,47 @@ async function uploadImage(exId, dataUrl){
   return path;
 }
 
+async function uploadVideo(exId, file){
+  const ext=((file.name||"").split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"")||"mp4";
+  const path=`${USER.id}/${exId}-${Date.now()}.${ext}`;
+  const up=await sb.storage.from(VIDEO_BUCKET).upload(path, file, { contentType: file.type||"video/mp4", upsert:true });
+  if(up.error) throw up.error;
+  return path;
+}
+
 // img:表單裡目前的圖片。"data:..." = 新選的;空字串 = 移除;其他(簽名網址)= 沒改
-async function persistExercise(ex, img){
+// vid:undefined = 沒改;File = 新選的影片;null = 移除
+async function persistExercise(ex, img, vid){
   const store=sb.storage.from(BUCKET);
   if(img && img.startsWith("data:")){
     const old=ex.imagePath;
     ex.imagePath=await uploadImage(ex.id, img);
-    const s=await store.createSignedUrl(ex.imagePath,3600);
+    const s=await store.createSignedUrl(ex.imagePath,SIGN_TTL);
     ex.imageData=(s.data&&s.data.signedUrl)||img;
     if(old) await store.remove([old]);
   }else if(!img && ex.imagePath){
     await store.remove([ex.imagePath]); ex.imagePath=""; ex.imageData="";
   }
+  const vstore=sb.storage.from(VIDEO_BUCKET);
+  let oldVideo="";
+  if(vid){
+    oldVideo=ex.videoPath;
+    ex.videoPath=await uploadVideo(ex.id, vid);
+    const s=await vstore.createSignedUrl(ex.videoPath,SIGN_TTL);
+    ex.videoData=(s.data&&s.data.signedUrl)||"";
+    ex.videoDirty=true;
+  }else if(vid===null && ex.videoPath){
+    oldVideo=ex.videoPath; ex.videoPath=""; ex.videoData=""; ex.videoDirty=true;
+  }
   const {error}=await sb.from("exercises").upsert(exToRow(ex));
   if(error) throw error;
+  if(oldVideo) await vstore.remove([oldVideo]);       // 資料庫更新成功後才刪舊影片
 }
 async function removeExercise(ex){
   const {error}=await sb.from("exercises").delete().eq("id",ex.id);   // menu_items 會連帶刪除
   if(error) throw error;
   if(ex.imagePath) await sb.storage.from(BUCKET).remove([ex.imagePath]);
+  if(ex.videoPath) await sb.storage.from(VIDEO_BUCKET).remove([ex.videoPath]);
 }
 async function persistMenu(m){
   const a=await sb.from("menus").upsert({ id:m.id, name:m.name, notes:m.notes||"",
@@ -438,6 +474,12 @@ const $ = s => document.querySelector(s);
 const esc = s => (s||"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function exById(id){ return DB.exercises.find(e=>e.id===id); }
 
+// 組數 / 次數可自由輸入。純數字或範圍(4、4-5、6~8)會補上單位;文字(力竭、到失敗)照原樣顯示
+function fmtSR(v, unit){
+  v=(v||"").trim(); if(!v) return "";
+  return /^[\d.\s\-~–—到至+]+$/.test(v) ? v+unit : v;
+}
+
 // 把上傳圖片壓縮成最長邊 720px 的 JPEG,避免 localStorage 爆掉
 function compressImage(file, cb){
   const reader=new FileReader();
@@ -494,7 +536,7 @@ function renderMenus(){
     const items = m.items.map(it=>{
       const ex = exById(it.exId);
       if(!ex) return "";
-      const detail = [it.sets&&`${it.sets}組`, it.reps&&`${it.reps}下`, it.weight&&`${it.weight}`].filter(Boolean).join(" × ");
+      const detail = [fmtSR(it.sets,"組"), fmtSR(it.reps,"下"), it.weight].filter(Boolean).join(" × ");
       return `<div class="day-item"><span class="n">${esc(ex.name)}</span><span class="d">${esc(detail)}</span></div>`;
     }).join("");
     return `<div class="card">
@@ -514,7 +556,7 @@ function renderMenus(){
 function exRow(e){
   const thumb = e.imageData ? `<img class="thumb" src="${e.imageData}" alt="">` : "";
   const tags = (e.tags||[]).map(t=>`<span class="tag-chip">${esc(t)}</span>`).join("");
-  const meta = [e.equip, e.sourceUrl?"🎬 影片":(e.source||""), e.notes?"📝":""].filter(Boolean).join(" · ");
+  const meta = [e.equip, (e.videoPath||e.sourceUrl)?"有影片":(e.source||""), e.notes?"有筆記":""].filter(Boolean).join(" · ");
   return `<div class="ex-row" data-viewex="${e.id}">
     ${thumb}
     <div style="flex:1; min-width:0">
@@ -577,20 +619,20 @@ function openExerciseView(id){
   const tags=(e.tags||[]).map(t=>`<span class="tag-chip">${esc(t)}</span>`).join("");
   const eq=e.equip?`<span class="chip eq">${esc(e.equip)}</span>`:"";
   const img=e.imageData?`<img class="v-img" src="${e.imageData}" alt="">`:"";
+  const vid=e.videoData?`<video class="v-vid" src="${e.videoData}" controls playsinline preload="metadata"></video>`:"";
   const video=e.sourceUrl
-    ? `<a class="btn primary v-video" href="${esc(e.sourceUrl)}" target="_blank" rel="noopener">🎬 開啟${e.source==="YouTube"?" YouTube":e.source==="IG"?" IG":""}影片 / 來源</a>`
+    ? `<a class="btn primary v-video" href="${esc(e.sourceUrl)}" target="_blank" rel="noopener">開啟${e.source==="YouTube"?" YouTube":e.source==="IG"?" IG":""}影片 / 來源</a>`
     : (e.source?`<div class="v-src muted small">來源:${esc(e.source)}</div>`:"");
   openSheet(`
-    <div class="sheethead"><h3>${esc(e.name)}</h3><div class="spacer"></div>
-      <button class="btn ghost sm" id="cxx">關閉</button></div>
+    <div class="sheethead"><button class="btn ghost sm" id="cxx">← 返回</button><h3>${esc(e.name)}</h3></div>
     <div class="chips" style="margin:2px 0 12px">${cats}${eq}${tags}</div>
-    ${img}
+    ${vid}${img&&vid?'<div style="height:10px"></div>':''}${img}
     ${video?`<div style="margin:${img?'12px':'0'} 0 4px">${video}</div>`:""}
-    ${e.notes?`<div class="v-notes"><div class="v-notes-h">📝 動作說明 / 教練提示</div>${esc(e.notes).replace(/\n/g,"<br>")}</div>`:'<div class="muted small" style="margin-top:10px">尚無說明,點下方「編輯」補上重點或影片連結。</div>'}
+    ${e.notes?`<div class="v-notes"><div class="v-notes-h">動作說明 / 教練提示</div>${esc(e.notes).replace(/\n/g,"<br>")}</div>`:'<div class="muted small" style="margin-top:10px">尚無說明,點下方「編輯」補上重點或影片連結。</div>'}
     <div class="row" style="margin-top:20px; gap:8px">
       <button class="btn danger sm" id="vDel">刪除</button>
       <div class="spacer"></div>
-      <button class="btn" id="vEdit" style="padding:9px 18px">✏️ 編輯</button>
+      <button class="btn" id="vEdit" style="padding:9px 18px">編輯</button>
     </div>
   `);
   $("#cxx").onclick=closeSheet;
@@ -618,8 +660,7 @@ function openExerciseForm(id){
   const eqOpts = ['<option value="">器材(選填)</option>',...EQUIP.map(x=>`<option ${e.equip===x?'selected':''}>${x}</option>`)].join("");
   const srcOpts = ['<option value="">來源(選填)</option>',...SOURCES.map(x=>`<option ${e.source===x?'selected':''}>${x}</option>`)].join("");
   openSheet(`
-    <div class="sheethead"><h3>${id?'編輯動作':'新增動作'}</h3><div class="spacer"></div>
-      <button class="btn ghost sm" id="cxx">取消</button></div>
+    <div class="sheethead"><button class="btn ghost sm" id="cxx">← 返回</button><h3>${id?'編輯動作':'新增動作'}</h3></div>
     <label>動作名稱 *</label>
     <input id="fName" value="${esc(e.name)}" placeholder="例:保加利亞分腿蹲" autofocus>
     <label>部位分類(肌群)<span class="muted">(可多選,先選一個也行)</span></label>
@@ -636,11 +677,18 @@ function openExerciseForm(id){
     <textarea id="fNotes" placeholder="例:膝蓋不超過腳尖、核心收緊…">${esc(e.notes)}</textarea>
     <label>動作示範圖片 <span class="muted">(選填,可拍照或截圖)</span></label>
     <div class="imgrow">
-      <button type="button" class="btn sm" id="pickImg">📷 選擇圖片</button>
+      <button type="button" class="btn sm" id="pickImg">選擇圖片</button>
       <button type="button" class="btn ghost sm" id="clrImg" style="${e.imageData?'':'display:none'}">移除</button>
     </div>
     <img id="imgPrev" class="imgprev" src="${e.imageData||''}" style="${e.imageData?'':'display:none'}">
     <input type="file" id="fImgFile" accept="image/*" style="display:none">
+    <label>示範影片 <span class="muted">(選填,上限 ${MAX_VIDEO_MB}MB,建議 30 秒內)</span></label>
+    <div class="imgrow">
+      <button type="button" class="btn sm" id="pickVid">選擇影片</button>
+      <button type="button" class="btn ghost sm" id="clrVid" style="display:none">移除影片</button>
+    </div>
+    <div class="hint" id="vidStatus"></div>
+    <input type="file" id="fVidFile" accept="video/*" style="display:none">
     <div class="row" style="margin-top:18px; gap:8px">
       ${id?`<button class="btn danger sm" id="delEx">刪除</button>`:""}
       <div class="spacer"></div>
@@ -666,17 +714,36 @@ function openExerciseForm(id){
       $("#imgPrev").src=dataUrl; $("#imgPrev").style.display="block"; $("#clrImg").style.display="inline-flex"; });
     ev.target.value="";
   };
-  $("#cxx").onclick=closeSheet;
+  // 影片:undefined = 沒改;File = 新選的;null = 移除
+  let vid;
+  const hadVideo = !!e.videoPath;
+  function vidRefresh(){
+    const has = (vid instanceof File) ? true : (vid===null ? false : hadVideo);
+    $("#clrVid").style.display = has ? "inline-flex" : "none";
+    $("#vidStatus").textContent = (vid instanceof File) ? `已選擇:${vid.name}(${(vid.size/1048576).toFixed(1)}MB),按儲存後上傳`
+      : vid===null ? "儲存後會移除這支影片" : hadVideo ? "目前已有一支影片;選新影片會取代它" : "";
+  }
+  vidRefresh();
+  $("#pickVid").onclick=()=>$("#fVidFile").click();
+  $("#fVidFile").onchange=ev=>{
+    const f=ev.target.files[0]; ev.target.value=""; if(!f) return;
+    if(f.size > MAX_VIDEO_MB*1048576){
+      alert(`這支影片 ${(f.size/1048576).toFixed(0)}MB,超過 ${MAX_VIDEO_MB}MB 上限。請剪短或降低畫質後再試。`); return; }
+    vid=f; vidRefresh();
+  };
+  $("#clrVid").onclick=()=>{ vid = hadVideo ? null : undefined; vidRefresh(); };
+  $("#cxx").onclick=()=>{ if(id) openExerciseView(id); else closeSheet(); };   // 編輯中返回 = 回到該動作的詳情
   if(id) $("#delEx").onclick=()=>deleteExercise(id);
   $("#saveEx").onclick=async ()=>{
     const name=$("#fName").value.trim();
     if(!name){ alert("請輸入動作名稱"); return; }
-    const btn=$("#saveEx"); btn.disabled=true; btn.textContent="儲存中…";
-    const base = id ? {...exById(id)} : { id:uid(), createdAt:Date.now(), imagePath:"", imageData:"", videoUrl:"" };
+    const btn=$("#saveEx"); btn.disabled=true; btn.textContent=(vid instanceof File) ? "上傳影片中…" : "儲存中…";
+    const base = id ? {...exById(id)} : { id:uid(), createdAt:Date.now(), imagePath:"", imageData:"", videoUrl:"", videoPath:"", videoData:"" };
     const ex = { ...base, name, cats:sel, tags:selTags, equip:$("#fEquip").value, source:$("#fSource").value,
       sourceUrl:$("#fUrl").value.trim(), notes:$("#fNotes").value.trim() };
     try{
-      await persistExercise(ex, img);
+      await persistExercise(ex, img, vid);
+      delete ex.videoDirty;
       if(id) Object.assign(exById(id), ex); else DB.exercises.push(ex);
       writeCache(); closeSheet(); render();
     }catch(err){
@@ -696,19 +763,20 @@ function openMenuForm(id){
       const ex=exById(it.exId); if(!ex) return "";
       return `<div class="setrow">
         <div class="nm">${esc(ex.name)}</div>
-        <input data-f="sets" data-i="${i}" value="${esc(it.sets||"")}" placeholder="組" inputmode="numeric">
-        <input data-f="reps" data-i="${i}" value="${esc(it.reps||"")}" placeholder="次" inputmode="numeric">
+        <input data-f="sets" data-i="${i}" value="${esc(it.sets||"")}" placeholder="4-5" maxlength="20" autocomplete="off">
+        <input data-f="reps" data-i="${i}" value="${esc(it.reps||"")}" placeholder="6-8" maxlength="20" autocomplete="off">
         <button class="btn ghost sm" data-rm="${i}">✕</button>
       </div>`;
     }).join("");
     openSheet(`
-      <div class="sheethead"><h3>${id?'編輯菜單':'新增菜單'}</h3><div class="spacer"></div>
-        <button class="btn ghost sm" id="cxx">取消</button></div>
+      <div class="sheethead"><button class="btn ghost sm" id="cxx">← 返回</button><h3>${id?'編輯菜單':'新增菜單'}</h3></div>
       <label>菜單名稱 *</label>
       <input id="mName" value="${esc(m.name)}" placeholder="例:週一 · 推日(胸肩三頭)">
       <label>備註</label>
       <input id="mNotes" value="${esc(m.notes)}" placeholder="例:每組間休息 90 秒">
-      <label style="margin-top:16px">動作清單 <span class="muted">(填組數 × 次數)</span></label>
+      <label style="margin-top:16px">動作清單</label>
+      <div class="hint" style="margin:-2px 0 8px">組數、次數可填數字、範圍(例:4-5、6-8)或文字(例:力竭、到失敗)</div>
+      ${rows?`<div class="setrow sethead"><span>動作</span><span>組數</span><span>次數</span><span></span></div>`:""}
       <div>${rows||'<div class="muted small" style="padding:6px 0">還沒加入動作</div>'}</div>
       <button class="btn" id="addItem" style="width:100%; margin-top:8px">＋ 從動作庫加入</button>
       <div class="row" style="margin-top:18px; gap:8px">
@@ -775,8 +843,7 @@ function openPicker(already, cb){
     }).join("") || '<div class="empty small">沒有符合的動作,換個篩選或先去動作庫新增</div>';
 
     openSheet(`
-      <div class="sheethead"><h3>選擇動作</h3><div class="spacer"></div>
-        <button class="btn ghost sm" id="pclose">關閉</button></div>
+      <div class="sheethead"><button class="btn ghost sm" id="pclose">← 返回</button><h3>選擇動作</h3></div>
       <input id="pq" placeholder="搜尋動作名稱 / 筆記…" value="${esc(q)}" style="margin-bottom:10px">
       <div class="pk-flabel">部位</div>
       <div class="filters">${catChips}</div>
@@ -844,6 +911,8 @@ $("#fileInput").onchange=e=>{
       if(oldEx.length){ const x=await sb.from("exercises").delete().in("id",oldEx.map(e=>e.id)); if(x.error) throw x.error; }
       const paths=oldEx.map(e=>e.imagePath).filter(Boolean);
       if(paths.length) await sb.storage.from(BUCKET).remove(paths);
+      const vpaths=oldEx.map(e=>e.videoPath).filter(Boolean);
+      if(vpaths.length) await sb.storage.from(VIDEO_BUCKET).remove(vpaths);
       DB=await loadAll(); writeCache(); setBanner(""); render();
     }catch(err){ setBanner(""); alert("匯入失敗:"+errMsg(err)); }
   };

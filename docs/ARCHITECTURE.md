@@ -48,10 +48,11 @@ wrangler.jsonc          Cloudflare 設定,assets.directory = ./public
 | 資料表 | 欄位 |
 |---|---|
 | `exercises` | `id, user_id, name, cats[](肌群), tags[], equip, source, source_url, notes, image_path, video_paths[], created_at` |
-| `menus` | `id, user_id, name, notes, created_at` |
-| `menu_items` | `id, menu_id, user_id, ex_id, sets, reps, position` |
+| `menus` | `id, user_id, name, notes, grp(群組), created_at` |
+| `menu_items` | `id, menu_id, user_id, exercise_id, sets, reps, weight(重量區間或 RPE), position` |
 
-- `sets` / `reps` 是**文字**(可寫 `4-5`、`6~8`、`力竭`),顯示時數字或範圍才補「組 / 下」。
+- `grp`、`weight` 是後加的欄位(見 `schema.sql` 最後一段);App 只在有用到或欄位已存在時才送,所以還沒執行 SQL 時其他儲存仍可運作。
+- `sets` / `reps` / `weight` 是**文字**(可寫 `4-5`、`6~8`、`力竭`),顯示時數字或範圍才補「組 / 下」。
 - 框架(10 個身體區域)是唯讀常數,寫在 `js/data.js`,不進資料庫。
 - 前端物件:動作 `{id,name,cats,tags,equip,source,sourceUrl,videoUrl,imagePath,imageData,videos:[{path,url}],notes,createdAt}`;菜單 `{id,name,notes,items:[{id,exId,sets,reps}],createdAt}`。
 

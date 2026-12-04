@@ -62,28 +62,43 @@ function renderFramework(){
   return `<div class="fw-intro">依身體區域的動作框架:每一區從「原始」動作做起,做穩了往「進階」推,卡關就退回「退階」。點各區域展開查看。</div>${cards}`;
 }
 
+function menuCard(m){
+  const items = m.items.map(it=>{
+    const ex = exById(it.exId);
+    if(!ex) return "";
+    const detail = [fmtSR(it.sets,"組"), fmtSR(it.reps,"下"), it.weight].filter(Boolean).join(" × ");
+    return `<div class="day-item"><span class="n">${esc(ex.name)}</span><span class="d">${esc(detail)}</span></div>`;
+  }).join("");
+  return `<div class="card">
+    <div class="row">
+      <div><strong style="font-size:16px">${esc(m.name)}</strong>
+        <div class="tagline">${m.items.length} 個動作${m.notes?" · "+esc(m.notes):""}</div></div>
+      <div class="spacer"></div>
+      <button class="btn sm" data-editmenu="${m.id}">編輯</button>
+    </div>
+    <div class="divide"></div>
+    ${items || '<div class="muted small">尚未加入動作</div>'}
+  </div>`;
+}
+const menuGroups = () => [...new Set(DB.menus.map(m=>m.grp||"").filter(Boolean))];
+
 function renderMenus(){
   if(!DB.menus.length){
     return `<div class="empty">還沒有菜單<br><span class="small">點右下角 ＋ 建立一個訓練日課表</span></div>`;
   }
-  return DB.menus.map(m=>{
-    const items = m.items.map(it=>{
-      const ex = exById(it.exId);
-      if(!ex) return "";
-      const detail = [fmtSR(it.sets,"組"), fmtSR(it.reps,"下"), it.weight].filter(Boolean).join(" × ");
-      return `<div class="day-item"><span class="n">${esc(ex.name)}</span><span class="d">${esc(detail)}</span></div>`;
-    }).join("");
-    return `<div class="card">
-      <div class="row">
-        <div><strong style="font-size:16px">${esc(m.name)}</strong>
-          <div class="tagline">${m.items.length} 個動作${m.notes?" · "+esc(m.notes):""}</div></div>
-        <div class="spacer"></div>
-        <button class="btn sm" data-editmenu="${m.id}">編輯</button>
-      </div>
-      <div class="divide"></div>
-      ${items || '<div class="muted small">尚未加入動作</div>'}
-    </div>`;
+  const groups = menuGroups();
+  if(!groups.length) return DB.menus.map(menuCard).join("");     // 沒用群組時維持原樣
+  const sections = [...groups, ""].map(g=>{
+    const list = DB.menus.filter(m=>(m.grp||"")===g);
+    if(!list.length) return "";
+    return `<details class="grp" open>
+      <summary><span class="grp-name">${g?esc(g):"未分組"}</span>
+        ${g?`<button class="btn ghost sm" data-editgrp="${esc(g)}" style="margin-left:auto">編輯群組</button>`:""}
+        <span class="grp-count" ${g?'style="margin-left:6px"':""}>${list.length}</span></summary>
+      <div class="grp-body">${list.map(menuCard).join("")}</div>
+    </details>`;
   }).join("");
+  return sections;
 }
 
 // 一列動作(可點擊 → 開啟詳情)
@@ -155,6 +170,18 @@ function wire(){
     render(); const ns=$("#libSearch"); if(ns){ns.focus(); ns.setSelectionRange(pos,pos);} }; }
   document.querySelectorAll("[data-viewex]").forEach(b=>b.onclick=()=>openExerciseView(b.dataset.viewex));
   document.querySelectorAll("[data-editmenu]").forEach(b=>b.onclick=()=>openMenuForm(b.dataset.editmenu));
+  document.querySelectorAll("[data-editgrp]").forEach(b=>b.onclick=async ev=>{
+    ev.preventDefault(); ev.stopPropagation();           // 按鈕在 summary 裡,不要順便收合
+    const from=b.dataset.editgrp;
+    const to=prompt("群組名稱(留空 = 取消分組,這個群組內的菜單會變成「未分組」)", from);
+    if(to===null) return;
+    const name=to.trim(); if(name===from) return;
+    try{
+      await renameMenuGroup(from,name);
+      DB.menus.forEach(m=>{ if((m.grp||"")===from) m.grp=name; });
+      writeCache(); render();
+    }catch(err){ alert("更新失敗:"+errMsg(err)); }
+  });
   // 標籤篩選列
   document.querySelectorAll("[data-libtag]").forEach(b=>b.onclick=()=>{ libTag=b.dataset.libtag; render(); });
   // 直接點動作列上的標籤:篩選(再點一次取消),不會打開詳情
@@ -215,7 +242,7 @@ async function deleteExercise(id){
 }
 
 /* ---------------- 動作表單 ---------------- */
-function openExerciseForm(id){
+function openExerciseForm(id, onDone){   // onDone(新動作id|null):從菜單裡新增動作時,儲存 / 返回後接回菜單
   const e = id? exById(id) : {name:"",cats:[],tags:[],equip:"",source:"",sourceUrl:"",notes:""};
   const eTags = e.tags||[];
   const catBtns = CATS.map(c=>`<button type="button" class="fchip ${e.cats.includes(c)?'on':''}" data-tc="${c}">${c}</button>`).join("");
@@ -304,7 +331,7 @@ function openExerciseForm(id){
     if(rejected.length) alert("以下影片沒有加入:\n"+rejected.join("\n")+"\n\n太大的影片請先剪短或降低畫質。");
     vidRefresh();
   };
-  $("#cxx").onclick=()=>{ if(id) openExerciseView(id); else closeSheet(); };   // 編輯中返回 = 回到該動作的詳情
+  $("#cxx").onclick=()=>{ if(onDone) onDone(null); else if(id) openExerciseView(id); else closeSheet(); };   // 編輯中返回 = 回到該動作的詳情
   if(id) $("#delEx").onclick=()=>deleteExercise(id);
   $("#saveEx").onclick=async ()=>{
     const name=$("#fName").value.trim();
@@ -319,7 +346,8 @@ function openExerciseForm(id){
       await persistExercise(ex, img, vids);
       delete ex.videosDirty;
       if(id) Object.assign(exById(id), ex); else DB.exercises.push(ex);
-      writeCache(); closeSheet(); render();
+      writeCache(); render();
+      if(onDone) onDone(ex.id); else closeSheet();
     }catch(err){
       alert("儲存失敗:"+errMsg(err));
       btn.disabled=false; btn.textContent="儲存";
@@ -330,41 +358,51 @@ function openExerciseForm(id){
 /* ---------------- 菜單表單 ---------------- */
 function openMenuForm(id){
   const orig = id ? DB.menus.find(x=>x.id===id) : null;
-  const m = orig ? {...orig} : {name:"",notes:"",items:[]};   // 複製一份編輯,取消就不會動到原資料
+  const m = orig ? {...orig} : {name:"",notes:"",grp:"",items:[]};   // 複製一份編輯,取消就不會動到原資料
   let items = JSON.parse(JSON.stringify(m.items)).map(it=>({ ...it, id: it.id || uid() }));
   function draw(){
     const rows = items.map((it,i)=>{
       const ex=exById(it.exId); if(!ex) return "";
-      return `<div class="setrow">
-        <div class="nm">${esc(ex.name)}</div>
-        <input data-f="sets" data-i="${i}" value="${esc(it.sets||"")}" placeholder="4-5" maxlength="20" autocomplete="off">
-        <input data-f="reps" data-i="${i}" value="${esc(it.reps||"")}" placeholder="6-8" maxlength="20" autocomplete="off">
-        <button class="btn ghost sm" data-rm="${i}">✕</button>
+      return `<div class="mi">
+        <div class="mi-top"><div class="nm">${esc(ex.name)}</div><button class="btn ghost sm" data-rm="${i}">✕</button></div>
+        <div class="mi-in">
+          <label>組數<input data-f="sets" data-i="${i}" value="${esc(it.sets||"")}" placeholder="4-5" maxlength="20" autocomplete="off"></label>
+          <label>次數<input data-f="reps" data-i="${i}" value="${esc(it.reps||"")}" placeholder="6-8" maxlength="20" autocomplete="off"></label>
+          <label>重量 / RPE<input data-f="weight" data-i="${i}" value="${esc(it.weight||"")}" placeholder="60-70kg / RPE 8" maxlength="30" autocomplete="off"></label>
+        </div>
       </div>`;
     }).join("");
     openSheet(`
       <div class="sheethead"><button class="btn ghost sm" id="cxx">← 返回</button><h3>${id?'編輯菜單':'新增菜單'}</h3></div>
       <label>菜單名稱 *</label>
       <input id="mName" value="${esc(m.name)}" placeholder="例:週一 · 推日(胸肩三頭)">
+      <label>群組 <span class="muted">(選填,例:增肌期、週課表;可輸入新群組)</span></label>
+      <input id="mGrp" list="grpList" value="${esc(m.grp||"")}" placeholder="不分組" maxlength="30" autocomplete="off">
+      <datalist id="grpList">${menuGroups().map(g=>`<option value="${esc(g)}">`).join("")}</datalist>
       <label>備註</label>
       <input id="mNotes" value="${esc(m.notes)}" placeholder="例:每組間休息 90 秒">
       <label style="margin-top:16px">動作清單</label>
-      <div class="hint" style="margin:-2px 0 8px">組數、次數可填數字、範圍(例:4-5、6-8)或文字(例:力竭、到失敗)</div>
-      ${rows?`<div class="setrow sethead"><span>動作</span><span>組數</span><span>次數</span><span></span></div>`:""}
+      <div class="hint" style="margin:-2px 0 8px">組數、次數、重量都可填數字、範圍(例:4-5、60-70kg)或文字(例:力竭、RPE 8)</div>
       <div>${rows||'<div class="muted small" style="padding:6px 0">還沒加入動作</div>'}</div>
-      <button class="btn" id="addItem" style="width:100%; margin-top:8px">＋ 從動作庫加入</button>
+      <div class="row" style="gap:8px; margin-top:8px">
+        <button class="btn" id="addItem" style="flex:1">＋ 從動作庫加入</button>
+        <button class="btn" id="newItem" style="flex:1">＋ 新增動作</button>
+      </div>
       <div class="row" style="margin-top:18px; gap:8px">
         ${id?`<button class="btn danger sm" id="delMenu">刪除</button>`:""}
         <div class="spacer"></div>
         <button class="btn primary" id="saveMenu" style="padding:11px 20px">儲存菜單</button>
       </div>
     `);
-    function sync(){ m.name=$("#mName").value; m.notes=$("#mNotes").value; }
+    function sync(){ m.name=$("#mName").value; m.notes=$("#mNotes").value; m.grp=$("#mGrp").value; }
     document.querySelectorAll("[data-f]").forEach(inp=>inp.oninput=()=>{ items[inp.dataset.i][inp.dataset.f]=inp.value; });
     document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{ sync(); items.splice(+b.dataset.rm,1); draw(); });
     $("#cxx").onclick=closeSheet;
+    $("#newItem").onclick=()=>{ sync(); openExerciseForm(null, newId=>{    // 建好新動作後直接加進這份菜單
+      if(newId && !items.find(x=>x.exId===newId)) items.push({id:uid(),exId:newId,sets:"",reps:"",weight:""});
+      draw(); }); };
     $("#addItem").onclick=()=>{ sync(); openPicker(items.map(x=>x.exId), chosen=>{
-      chosen.forEach(exId=>{ if(!items.find(x=>x.exId===exId)) items.push({id:uid(),exId,sets:"",reps:""}); }); draw(); }); };
+      chosen.forEach(exId=>{ if(!items.find(x=>x.exId===exId)) items.push({id:uid(),exId,sets:"",reps:"",weight:""}); }); draw(); }); };
     if(id) $("#delMenu").onclick=async ()=>{
       if(!confirm("確定刪除這個菜單?")) return;
       try{ await removeMenu(id); DB.menus=DB.menus.filter(x=>x.id!==id); writeCache(); closeSheet(); render(); }
@@ -372,9 +410,9 @@ function openMenuForm(id){
     };
     $("#saveMenu").onclick=async ()=>{
       const name=$("#mName").value.trim(); if(!name){ alert("請輸入菜單名稱"); return; }
-      const notes=$("#mNotes").value.trim();
+      const notes=$("#mNotes").value.trim(), grp=$("#mGrp").value.trim();
       const btn=$("#saveMenu"); btn.disabled=true; btn.textContent="儲存中…";
-      const menu = orig ? { ...orig, name, notes, items } : { id:uid(), name, notes, items, createdAt:Date.now() };
+      const menu = orig ? { ...orig, name, notes, grp, items } : { id:uid(), name, notes, grp, items, createdAt:Date.now() };
       try{
         await persistMenu(menu);
         if(orig) Object.assign(orig, menu); else DB.menus.push(menu);

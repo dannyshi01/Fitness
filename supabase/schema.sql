@@ -145,3 +145,7 @@ create policy "own videos update" on storage.objects
 create policy "own videos delete" on storage.objects
   for delete to authenticated
   using (bucket_id = 'exercise-videos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- ============ 菜單:群組、每個動作的重量 / RPE ============
+alter table public.menus      add column if not exists grp    text not null default '';   -- 菜單群組名稱,空 = 未分組
+alter table public.menu_items add column if not exists weight text not null default '';   -- 重量區間或 RPE,例:60-70kg、RPE 8

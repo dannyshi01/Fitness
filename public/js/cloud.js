@@ -54,6 +54,7 @@ async function signVideos(list){
 }
 const attachMediaUrls = async list => { await signInto(list,BUCKET,"imagePath","imageData"); await signVideos(list); };
 
+let COL={weight:false,grp:false};   // 資料庫是否已有後加的欄位(menu_items.weight / menus.grp)
 async function loadAll(){
   const [ex,me,mi]=await Promise.all([
     sb.from("exercises").select("*").order("created_at",{ascending:false}),
@@ -61,10 +62,12 @@ async function loadAll(){
     sb.from("menu_items").select("*").order("position",{ascending:true}),
   ]);
   for(const r of [ex,me,mi]) if(r.error) throw r.error;
+  if(mi.data.length) COL.weight='weight' in mi.data[0];
+  if(me.data.length) COL.grp='grp' in me.data[0];
   const exercises=ex.data.map(rowToEx);
-  const menus=me.data.map(r=>({ id:r.id, name:r.name, notes:r.notes||"", createdAt:Date.parse(r.created_at)||Date.now(), items:[] }));
+  const menus=me.data.map(r=>({ id:r.id, name:r.name, notes:r.notes||"", grp:r.grp||"", createdAt:Date.parse(r.created_at)||Date.now(), items:[] }));
   const byId=Object.fromEntries(menus.map(m=>[m.id,m]));
-  mi.data.forEach(r=>{ const m=byId[r.menu_id]; if(m) m.items.push({ id:r.id, exId:r.exercise_id, sets:r.sets||"", reps:r.reps||"" }); });
+  mi.data.forEach(r=>{ const m=byId[r.menu_id]; if(m) m.items.push({ id:r.id, exId:r.exercise_id, sets:r.sets||"", reps:r.reps||"", weight:r.weight||"" }); });
   await attachMediaUrls(exercises);
   return { exercises, menus };
 }
@@ -131,14 +134,23 @@ async function removeExercise(ex){
   if(vp.length) await sb.storage.from(VIDEO_BUCKET).remove(vp);
 }
 async function persistMenu(m){
-  const a=await sb.from("menus").upsert({ id:m.id, name:m.name, notes:m.notes||"",
-    created_at:new Date(m.createdAt||Date.now()).toISOString(), updated_at:new Date().toISOString() });
+  const mrow={ id:m.id, name:m.name, notes:m.notes||"",
+    created_at:new Date(m.createdAt||Date.now()).toISOString(), updated_at:new Date().toISOString() };
+  if(m.grp||COL.grp) mrow.grp=m.grp||"";      // grp 欄位後來才加:有用到(或欄位已存在)才送
+  const a=await sb.from("menus").upsert(mrow);
   if(a.error) throw a.error;
-  const rows=m.items.map((it,i)=>({ id:it.id, menu_id:m.id, exercise_id:it.exId, sets:it.sets||"", reps:it.reps||"", position:i }));
+  // weight 欄位(schema 後來才加):有任何重量資料才送,這樣欄位還沒建立時其他儲存也不會壞
+  const sendW=m.items.some(it=>it.weight);
+  const rows=m.items.map((it,i)=>{ const r={ id:it.id, menu_id:m.id, exercise_id:it.exId, sets:it.sets||"", reps:it.reps||"", position:i };
+    if(sendW||COL.weight) r.weight=it.weight||""; return r; });
   if(rows.length){ const b=await sb.from("menu_items").upsert(rows); if(b.error) throw b.error; }
   let del=sb.from("menu_items").delete().eq("menu_id",m.id);            // 刪掉已被移除的項目
   if(rows.length) del=del.not("id","in",`(${rows.map(r=>r.id).join(",")})`);
   const c=await del; if(c.error) throw c.error;
+}
+async function renameMenuGroup(from,to){
+  const {error}=await sb.from("menus").update({ grp:to }).eq("grp",from);
+  if(error) throw error;
 }
 async function removeMenu(id){
   const {error}=await sb.from("menus").delete().eq("id",id);
@@ -170,10 +182,11 @@ async function bulkInsert(payload){
   (payload.menus||[]).forEach(m=>{
     const id=uid();
     menuRows.push({ id, name:m.name, notes:m.notes||"", created_at:new Date(m.createdAt||Date.now()).toISOString() });
+    if(m.grp) menuRows[menuRows.length-1].grp=m.grp;
     (m.items||[]).forEach((it,i)=>{ const exId=exMap[it.exId];
-      if(exId) itemRows.push({ id:uid(), menu_id:id, exercise_id:exId, sets:it.sets||"", reps:it.reps||"", position:i }); });
+      if(exId){ const r={ id:uid(), menu_id:id, exercise_id:exId, sets:it.sets||"", reps:it.reps||"", position:i }; if(it.weight) r.weight=it.weight; itemRows.push(r); } });
   });
-  if(menuRows.length){ const r=await sb.from("menus").insert(menuRows); if(r.error) throw r.error; }
+  if(menuRows.length){ if(menuRows.some(x=>x.grp)) menuRows.forEach(x=>{ x.grp=x.grp||""; }); const r=await sb.from("menus").insert(menuRows); if(r.error) throw r.error; }
   if(itemRows.length){ const r=await sb.from("menu_items").insert(itemRows); if(r.error) throw r.error; }
 }
 

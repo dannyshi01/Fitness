@@ -239,7 +239,7 @@ function openExerciseView(id){
     <div class="chips" style="margin:2px 0 12px">${cats}${eq}${tags}</div>
     ${vid}${img&&vid?'<div style="height:10px"></div>':''}${img}
     ${video?`<div style="margin:${img?'12px':'0'} 0 4px">${video}</div>`:""}
-    ${e.notes?`<div class="v-notes"><div class="v-notes-h">動作說明 / 教練提示</div>${esc(e.notes).replace(/\n/g,"<br>")}</div>`:'<div class="muted small" style="margin-top:10px">尚無說明,點下方「編輯」補上重點或影片連結。</div>'}
+    ${e.notes?`<div class="v-notes"><div class="v-notes-h"><span>動作說明 / 教練提示</span><button type="button" class="btn ghost sm copybtn" id="copyNotes">複製</button></div>${esc(e.notes).replace(/\n/g,"<br>")}</div>`:'<div class="muted small" style="margin-top:10px">尚無說明,點下方「編輯」補上重點或影片連結。</div>'}
     <div class="row" style="margin-top:20px; gap:8px">
       <button class="btn danger sm" id="vDel">刪除</button>
       <div class="spacer"></div>
@@ -250,6 +250,16 @@ function openExerciseView(id){
   document.querySelectorAll("#sheet [data-tagf]").forEach(b=>b.onclick=()=>{   // 詳情裡點標籤 → 回動作庫並套用篩選
     closeSheet(); TAB="library"; libSearch=""; libTag=b.dataset.tagf; render(); window.scrollTo(0,0);
   });
+  if($("#copyNotes")) $("#copyNotes").onclick=async ()=>{
+    const btn=$("#copyNotes"), text=e.notes||"";
+    let done=false;
+    try{ await navigator.clipboard.writeText(text); done=true; }catch(_){}
+    if(!done){                                   // 舊瀏覽器 / 非 https:改用選取後複製
+      const ta=document.createElement("textarea"); ta.value=text; ta.style.cssText="position:fixed;opacity:0;";
+      document.body.appendChild(ta); ta.select(); try{ done=document.execCommand("copy"); }catch(_){} ta.remove();
+    }
+    btn.textContent=done?"已複製 ✓":"複製失敗"; setTimeout(()=>{ if($("#copyNotes")) $("#copyNotes").textContent="複製"; },1500);
+  };
   $("#vEdit").onclick=()=>openExerciseForm(id);
   $("#vDel").onclick=()=>deleteExercise(id);
 }

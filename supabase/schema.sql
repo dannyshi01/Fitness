@@ -167,3 +167,6 @@ create policy "own tag_defs" on public.tag_defs
   with check ((select auth.uid()) = user_id);
 grant select, insert, update, delete on public.tag_defs to authenticated;
 revoke all on public.tag_defs from anon;
+
+-- ============ 菜單排序 ============
+alter table public.menus add column if not exists position int not null default 0;

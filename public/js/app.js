@@ -1,5 +1,6 @@
 /* 健身菜單庫 · 畫面與操作:渲染、表單、篩選、匯出入、登入與啟動 */
 let TAB = "library";
+let menuSort = false;      // 菜單頁:排序模式
 let libSearch = "";
 let libTag = "";                 // 動作庫目前選的標籤篩選(空字串 = 全部)
 
@@ -28,6 +29,20 @@ async function setTagColor(name,color){
   try{ await persistTagDef(d, DB.tagDefs.indexOf(d)); writeCache(); }
   catch(err){ if(old) d.color=old; else DB.tagDefs=DB.tagDefs.filter(x=>x!==d);
     alert("標籤顏色存不進去:"+errMsg(err)+"\n\n請先在 Supabase 執行 schema.sql 最後新增的 tag_defs 段落。"); }
+}
+async function moveMenu(id,dir){
+  const m=DB.menus.find(x=>x.id===id); if(!m) return;
+  const g=m.grp||"";
+  const same=DB.menus.filter(x=>(x.grp||"")===g);       // 只在同群組內移動
+  const j=same.indexOf(m)+dir; if(j<0||j>=same.length) return;
+  const other=same[j];
+  const before=DB.menus.slice();
+  const a=DB.menus.indexOf(m), b=DB.menus.indexOf(other);
+  [DB.menus[a],DB.menus[b]]=[DB.menus[b],DB.menus[a]];
+  render();
+  try{ await persistMenuOrder(DB.menus); writeCache(); }
+  catch(err){ DB.menus=before; render();
+    alert("排序存不進去:"+errMsg(err)+"\n\n請先在 Supabase 執行 schema.sql 最後新增的 menus.position 欄位。"); }
 }
 function exById(id){ return DB.exercises.find(e=>e.id===id); }
 
@@ -97,7 +112,8 @@ function menuCard(m){
       <div><strong style="font-size:16px">${esc(m.name)}</strong>
         <div class="tagline">${m.items.length} 個動作${m.notes?" · "+esc(m.notes):""}</div></div>
       <div class="spacer"></div>
-      <button class="btn sm" data-editmenu="${m.id}">編輯</button>
+      ${menuSort?`<button class="btn sm" data-mvmenu="${m.id}" data-dir="-1" aria-label="上移">↑</button><button class="btn sm" data-mvmenu="${m.id}" data-dir="1" aria-label="下移" style="margin-left:6px">↓</button>`
+        :`<button class="btn sm" data-editmenu="${m.id}">編輯</button>`}
     </div>
     <div class="divide"></div>
     ${items || '<div class="muted small">尚未加入動作</div>'}
@@ -110,7 +126,9 @@ function renderMenus(){
     return `<div class="empty">還沒有菜單<br><span class="small">點右下角 ＋ 建立一個訓練日課表</span></div>`;
   }
   const groups = menuGroups();
-  if(!groups.length) return DB.menus.map(menuCard).join("");     // 沒用群組時維持原樣
+  const sortBar = DB.menus.length>1
+    ? `<div class="row" style="margin-bottom:10px"><div class="hint">${menuSort?"用 ↑ ↓ 調整順序(群組內移動)":""}</div><div class="spacer"></div><button class="btn ${menuSort?'primary':'ghost'} sm" id="sortToggle">${menuSort?"完成":"排序"}</button></div>` : "";
+  if(!groups.length) return sortBar + DB.menus.map(menuCard).join("");     // 沒用群組時維持原樣
   const sections = [...groups, ""].map(g=>{
     const list = DB.menus.filter(m=>(m.grp||"")===g);
     if(!list.length) return "";
@@ -121,7 +139,7 @@ function renderMenus(){
       <div class="grp-body">${list.map(menuCard).join("")}</div>
     </details>`;
   }).join("");
-  return sections;
+  return sortBar + sections;
 }
 
 // 一列動作(可點擊 → 開啟詳情)
@@ -193,6 +211,8 @@ function wire(){
   const s=$("#libSearch"); if(s){ s.oninput=e=>{ libSearch=e.target.value; const pos=s.selectionStart;
     render(); const ns=$("#libSearch"); if(ns){ns.focus(); ns.setSelectionRange(pos,pos);} }; }
   document.querySelectorAll("[data-viewex]").forEach(b=>b.onclick=()=>openExerciseView(b.dataset.viewex));
+  if($("#sortToggle")) $("#sortToggle").onclick=()=>{ menuSort=!menuSort; render(); };
+  document.querySelectorAll("[data-mvmenu]").forEach(b=>b.onclick=()=>moveMenu(b.dataset.mvmenu,+b.dataset.dir));
   document.querySelectorAll("[data-editmenu]").forEach(b=>b.onclick=()=>openMenuForm(b.dataset.editmenu));
   document.querySelectorAll("[data-editgrp]").forEach(b=>b.onclick=async ev=>{
     ev.preventDefault(); ev.stopPropagation();           // 按鈕在 summary 裡,不要順便收合
@@ -420,7 +440,10 @@ function openMenuForm(id){
     const rows = items.map((it,i)=>{
       const ex=exById(it.exId); if(!ex) return "";
       return `<div class="mi">
-        <div class="mi-top"><div class="nm">${esc(ex.name)}</div><button class="btn ghost sm" data-rm="${i}">✕</button></div>
+        <div class="mi-top"><div class="nm">${esc(ex.name)}</div>
+          <button class="btn ghost sm" data-up="${i}" aria-label="上移" ${i===0?"disabled":""}>↑</button>
+          <button class="btn ghost sm" data-dn="${i}" aria-label="下移" ${i===items.length-1?"disabled":""}>↓</button>
+          <button class="btn ghost sm" data-rm="${i}">✕</button></div>
         <div class="mi-in">
           <label>組數<input data-f="sets" data-i="${i}" value="${esc(it.sets||"")}" placeholder="4-5" maxlength="20" autocomplete="off"></label>
           <label>次數<input data-f="reps" data-i="${i}" value="${esc(it.reps||"")}" placeholder="6-8" maxlength="20" autocomplete="off"></label>
@@ -452,6 +475,9 @@ function openMenuForm(id){
     `);
     function sync(){ m.name=$("#mName").value; m.notes=$("#mNotes").value; m.grp=$("#mGrp").value; }
     document.querySelectorAll("[data-f]").forEach(inp=>inp.oninput=()=>{ items[inp.dataset.i][inp.dataset.f]=inp.value; });
+    const mv=(i,d)=>{ sync(); const j=i+d; if(j<0||j>=items.length) return; [items[i],items[j]]=[items[j],items[i]]; draw(); };
+    document.querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>mv(+b.dataset.up,-1));
+    document.querySelectorAll("[data-dn]").forEach(b=>b.onclick=()=>mv(+b.dataset.dn,1));
     document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{ sync(); items.splice(+b.dataset.rm,1); draw(); });
     $("#cxx").onclick=closeSheet;
     $("#newItem").onclick=()=>{ sync(); openExerciseForm(null, newId=>{    // 建好新動作後直接加進這份菜單
@@ -468,7 +494,7 @@ function openMenuForm(id){
       const name=$("#mName").value.trim(); if(!name){ alert("請輸入菜單名稱"); return; }
       const notes=$("#mNotes").value.trim(), grp=$("#mGrp").value.trim();
       const btn=$("#saveMenu"); btn.disabled=true; btn.textContent="儲存中…";
-      const menu = orig ? { ...orig, name, notes, grp, items } : { id:uid(), name, notes, grp, items, createdAt:Date.now() };
+      const menu = orig ? { ...orig, name, notes, grp, items } : { id:uid(), name, notes, grp, items, createdAt:Date.now(), position:DB.menus.length };
       try{
         await persistMenu(menu);
         if(orig) Object.assign(orig, menu); else DB.menus.push(menu);

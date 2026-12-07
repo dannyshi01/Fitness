@@ -248,7 +248,7 @@ function openExerciseView(id){
   `);
   $("#cxx").onclick=closeSheet;
   document.querySelectorAll("#sheet [data-tagf]").forEach(b=>b.onclick=()=>{   // 詳情裡點標籤 → 回動作庫並套用篩選
-    closeSheet(); TAB="library"; libSearch=""; libTag=b.dataset.tagf; render(); window.scrollTo(0,0);
+    closeSheet(); TAB="library"; libSearch=""; libTag=b.dataset.tagf; render(); $("#app").scrollTop=0;
   });
   if($("#copyNotes")) $("#copyNotes").onclick=async ()=>{
     const btn=$("#copyNotes"), text=e.notes||"";

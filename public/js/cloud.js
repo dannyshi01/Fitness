@@ -11,7 +11,7 @@ const CACHE_KEY = "fitness_cache_v1";                                   // 離�
 const LEGACY_KEYS = ["fitness_data_v3","fitness_data_v2","fitness_data_v1"]; // 舊版存在瀏覽器的資料,首次登入時搬上雲
 let sb = null;
 let USER = null;
-let DB = { exercises: [], menus: [] };
+let DB = { exercises: [], menus: [], tagDefs: [] };
 
 // 一定要用 uuid:Postgres 的 id 欄位是 uuid 型別
 function uid(){
@@ -69,7 +69,10 @@ async function loadAll(){
   const byId=Object.fromEntries(menus.map(m=>[m.id,m]));
   mi.data.forEach(r=>{ const m=byId[r.menu_id]; if(m) m.items.push({ id:r.id, exId:r.exercise_id, sets:r.sets||"", reps:r.reps||"", weight:r.weight||"" }); });
   await attachMediaUrls(exercises);
-  return { exercises, menus };
+  // 標籤顏色:tag_defs 表還沒建立時不影響其他功能,標籤用預設顏色
+  const td=await sb.from("tag_defs").select("*").order("position",{ascending:true});
+  const tagDefs=td.error?[]:td.data.map(r=>({ id:r.id, name:r.name, color:r.color||"gray" }));
+  return { exercises, menus, tagDefs };
 }
 
 async function uploadImage(exId, dataUrl){
@@ -150,6 +153,10 @@ async function persistMenu(m){
 }
 async function renameMenuGroup(from,to){
   const {error}=await sb.from("menus").update({ grp:to }).eq("grp",from);
+  if(error) throw error;
+}
+async function persistTagDef(d,position){
+  const {error}=await sb.from("tag_defs").upsert({ id:d.id, name:d.name, color:d.color, position:position||0 });
   if(error) throw error;
 }
 async function removeMenu(id){

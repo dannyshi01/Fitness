@@ -4,6 +4,11 @@ const CATS = ["胸","背","肩","手臂","腿","臀","核心","全身"];
 const CAT_ORDER = ["胸","背","肩","手臂","腿","臀","核心","全身"];
 // 特色標籤(跨肌群的特性,可貼在不同動作上)
 const TAGS = ["爆發跳躍","腳踝穩定","重心轉移","活動度","矯正穩定","動作控制","跳躍膝","進階"];
+// 標籤可選顏色(key 對應 css 的 .tc-<key>)
+const PALETTE = [
+  {key:"red",name:"紅"},{key:"orange",name:"橘"},{key:"amber",name:"黃"},{key:"green",name:"綠"},{key:"teal",name:"青"},
+  {key:"blue",name:"藍"},{key:"purple",name:"紫"},{key:"pink",name:"粉"},{key:"gray",name:"灰"}
+];
 const EQUIP = ["自體重量","啞鈴","槓鈴","機械","滑輪","壺鈴","彈力帶","其他"];
 const SOURCES = ["IG","YouTube","實體課","教練","自己","其他"];
 // 依身體區域的訓練框架(參考用,唯讀)

@@ -49,6 +49,7 @@ wrangler.jsonc          Cloudflare 設定,assets.directory = ./public
 |---|---|
 | `exercises` | `id, user_id, name, cats[](肌群), tags[], equip, source, source_url, notes, image_path, video_paths[], created_at` |
 | `menus` | `id, user_id, name, notes, grp(群組), created_at` |
+| `tag_defs` | `id, user_id, name, color, position`(標籤顏色;預設標籤只有被改色時才寫入) |
 | `menu_items` | `id, menu_id, user_id, exercise_id, sets, reps, weight(重量區間或 RPE), position` |
 
 - `grp`、`weight` 是後加的欄位(見 `schema.sql` 最後一段);App 只在有用到或欄位已存在時才送,所以還沒執行 SQL 時其他儲存仍可運作。

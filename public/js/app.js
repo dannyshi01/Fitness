@@ -6,6 +6,29 @@ let libTag = "";                 // 動作庫目前選的標籤篩選(空字串 
 /* ---------------- 工具 ---------------- */
 const $ = s => document.querySelector(s);
 const esc = s => (s||"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+// ---- 標籤顏色 ----
+const ICO_VIDEO='<svg viewBox="0 0 24 24" aria-label="有影片"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>';
+const ICO_IMG='<svg viewBox="0 0 24 24" aria-label="有圖片"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>';
+function autoColor(name){ let h=0; for(const ch of name) h=(h*31+ch.charCodeAt(0))>>>0; return PALETTE[h%PALETTE.length].key; }
+// 全部標籤 = 預設標籤(依預設順序,顏色以使用者設定為準)→ 自訂標籤 → 動作上用到但沒定義的
+function tagDefsAll(){
+  const stored=DB.tagDefs||[]; const byName=Object.fromEntries(stored.map(d=>[d.name,d]));
+  const out=[], seen=new Set();
+  const add=(name,color)=>{ if(seen.has(name)) return; seen.add(name); out.push({name,color}); };
+  TAGS.forEach((t,i)=>add(t, (byName[t]&&byName[t].color)||PALETTE[i%PALETTE.length].key));
+  stored.forEach(d=>add(d.name,d.color));
+  DB.exercises.forEach(e=>(e.tags||[]).forEach(t=>add(t,autoColor(t))));
+  return out;
+}
+const tagCls = name => { const d=tagDefsAll().find(x=>x.name===name); return "tc-"+(d?d.color:"gray"); };
+async function setTagColor(name,color){
+  DB.tagDefs=DB.tagDefs||[];
+  let d=DB.tagDefs.find(x=>x.name===name); const old=d&&d.color;
+  if(!d){ d={id:uid(),name,color}; DB.tagDefs.push(d); } else d.color=color;
+  try{ await persistTagDef(d, DB.tagDefs.indexOf(d)); writeCache(); }
+  catch(err){ if(old) d.color=old; else DB.tagDefs=DB.tagDefs.filter(x=>x!==d);
+    alert("標籤顏色存不進去:"+errMsg(err)+"\n\n請先在 Supabase 執行 schema.sql 最後新增的 tag_defs 段落。"); }
+}
 function exById(id){ return DB.exercises.find(e=>e.id===id); }
 
 // 組數 / 次數可自由輸入。純數字或範圍(4、4-5、6~8)會補上單位;文字(力竭、到失敗)照原樣顯示
@@ -105,7 +128,7 @@ function renderMenus(){
 function exRow(e){
   const thumb = e.imageData ? `<img class="thumb" src="${e.imageData}" alt="">` : "";
   // 點標籤 = 用這個標籤篩選(data-tagf);再點一次取消
-  const tags = (e.tags||[]).map(t=>`<span class="tag-chip tap${libTag===t?' active':''}" data-tagf="${esc(t)}">${esc(t)}</span>`).join("");
+  const tags = (e.tags||[]).map(t=>`<span class="tag-chip ${tagCls(t)} tap${libTag===t?' active':''}" data-tagf="${esc(t)}">${esc(t)}</span>`).join("");
   const nVid=(e.videos||[]).length;
   const meta = [e.equip, nVid>1 ? `${nVid} 支影片` : (nVid||e.sourceUrl) ? "有影片" : (e.source||""), e.notes?"有筆記":""].filter(Boolean).join(" · ");
   return `<div class="ex-row" data-viewex="${e.id}">
@@ -115,6 +138,7 @@ function exRow(e){
       ${tags?`<div class="chips" style="margin-top:3px">${tags}</div>`:""}
       ${meta?`<div class="ex-meta">${esc(meta)}</div>`:""}
     </div>
+    ${(nVid||e.imageData)?`<span class="mi-ic">${nVid?ICO_VIDEO:""}${e.imageData?ICO_IMG:""}</span>`:""}
     <span class="chev">›</span>
   </div>`;
 }
@@ -125,11 +149,11 @@ function renderLibrary(){
   // 標籤篩選列:列出實際有動作在用的標籤(含不在預設清單裡的),附上各標籤的動作數
   const tagCount={};
   DB.exercises.forEach(e=>(e.tags||[]).forEach(t=>{ tagCount[t]=(tagCount[t]||0)+1; }));
-  const tagList=[...TAGS.filter(t=>tagCount[t]), ...Object.keys(tagCount).filter(t=>!TAGS.includes(t))];
+  const tagList=tagDefsAll().map(d=>d.name).filter(t=>tagCount[t]);
   if(libTag && !tagCount[libTag]) libTag="";             // 這個標籤已經沒有動作在用,自動取消篩選
   const tagBar = tagList.length
     ? `<div class="filters" id="tagBar"><button class="fchip ${!libTag?'on':''}" data-libtag="">全部標籤</button>${
-        tagList.map(t=>`<button class="fchip tagsel ${libTag===t?'on':''}" data-libtag="${esc(t)}">${esc(t)} ${tagCount[t]}</button>`).join("")}</div>`
+        tagList.map(t=>`<button class="fchip tagsel ${tagCls(t)} ${libTag===t?'on':''}" data-libtag="${esc(t)}">${esc(t)} ${tagCount[t]}</button>`).join("")}</div>`
     : "";
   const pool = libTag ? DB.exercises.filter(e=>(e.tags||[]).includes(libTag)) : DB.exercises;
 
@@ -201,7 +225,7 @@ $("#overlay").addEventListener("click",e=>{ if(e.target.id==="overlay") closeShe
 function openExerciseView(id){
   const e=exById(id); if(!e) return;
   const cats=e.cats.map(c=>`<span class="chip">${esc(c)}</span>`).join("");
-  const tags=(e.tags||[]).map(t=>`<span class="tag-chip tap" data-tagf="${esc(t)}">${esc(t)}</span>`).join("");
+  const tags=(e.tags||[]).map(t=>`<span class="tag-chip ${tagCls(t)} tap" data-tagf="${esc(t)}">${esc(t)}</span>`).join("");
   const eq=e.equip?`<span class="chip eq">${esc(e.equip)}</span>`:"";
   const img=e.imageData?`<img class="v-img" src="${e.imageData}" alt="">`:"";
   const vlist=(e.videos||[]).filter(v=>v.url);
@@ -246,7 +270,6 @@ function openExerciseForm(id, onDone){   // onDone(新動作id|null):從菜單�
   const e = id? exById(id) : {name:"",cats:[],tags:[],equip:"",source:"",sourceUrl:"",notes:""};
   const eTags = e.tags||[];
   const catBtns = CATS.map(c=>`<button type="button" class="fchip ${e.cats.includes(c)?'on':''}" data-tc="${c}">${c}</button>`).join("");
-  const tagBtns = TAGS.map(t=>`<button type="button" class="fchip tagsel ${eTags.includes(t)?'on':''}" data-tg="${t}">${t}</button>`).join("");
   const eqOpts = ['<option value="">器材(選填)</option>',...EQUIP.map(x=>`<option ${e.equip===x?'selected':''}>${x}</option>`)].join("");
   const srcOpts = ['<option value="">來源(選填)</option>',...SOURCES.map(x=>`<option ${e.source===x?'selected':''}>${x}</option>`)].join("");
   openSheet(`
@@ -256,7 +279,10 @@ function openExerciseForm(id, onDone){   // onDone(新動作id|null):從菜單�
     <label>部位分類(肌群)<span class="muted">(可多選,先選一個也行)</span></label>
     <div class="filters" id="catPick" style="flex-wrap:wrap; overflow:visible">${catBtns}</div>
     <label>特色標籤 <span class="muted">(選填,可多選)</span></label>
-    <div class="filters" id="tagPick" style="flex-wrap:wrap; overflow:visible">${tagBtns}</div>
+    <div class="filters" id="tagPick" style="flex-wrap:wrap; overflow:visible"></div>
+    <details id="tagMgr" style="margin-bottom:10px"><summary class="small" style="cursor:pointer; color:var(--muted)">新增標籤 / 調整標籤顏色</summary>
+      <div id="tagEdit"></div>
+    </details>
     <div class="row" style="gap:8px">
       <div style="flex:1"><label>器材</label><select id="fEquip">${eqOpts}</select></div>
       <div style="flex:1"><label>來源</label><select id="fSource">${srcOpts}</select></div>
@@ -291,10 +317,30 @@ function openExerciseForm(id, onDone){   // onDone(新動作id|null):從菜單�
     const c=b.dataset.tc; if(sel.includes(c)) sel=sel.filter(x=>x!==c); else sel.push(c);
     b.classList.toggle("on");
   });
-  document.querySelectorAll("#tagPick [data-tg]").forEach(b=>b.onclick=()=>{
-    const t=b.dataset.tg; if(selTags.includes(t)) selTags=selTags.filter(x=>x!==t); else selTags.push(t);
-    b.classList.toggle("on");
-  });
+  let newTagColor=PALETTE[0].key;
+  const swatches=(cur,attr)=>`<div class="swatches">${PALETTE.map(c=>`<button type="button" class="sw tc-${c.key} ${cur===c.key?'on':''}" ${attr}="${c.key}" aria-label="${c.name}"></button>`).join("")}</div>`;
+  function drawTags(){
+    const defs=tagDefsAll();
+    selTags.forEach(t=>{ if(!defs.find(d=>d.name===t)) defs.push({name:t,color:autoColor(t)}); });
+    $("#tagPick").innerHTML=defs.map(d=>`<button type="button" class="fchip tagsel tc-${d.color} ${selTags.includes(d.name)?'on':''}" data-tg="${esc(d.name)}">${esc(d.name)}</button>`).join("");
+    $("#tagEdit").innerHTML=`<div class="tagedit"><div class="hint">新增標籤</div>
+        <div class="row" style="gap:8px"><input id="ntName" placeholder="標籤名稱" maxlength="12" style="flex:1"><button type="button" class="btn sm" id="ntAdd">新增</button></div>
+        ${swatches(newTagColor,"data-nc")}</div>`+
+      defs.map(d=>`<div class="tagedit"><span class="tag-chip tc-${d.color}">${esc(d.name)}</span>${swatches(d.color,'data-tcc="'+esc(d.name)+'" data-c')}</div>`).join("");
+    document.querySelectorAll("#tagPick [data-tg]").forEach(b=>b.onclick=()=>{
+      const t=b.dataset.tg; if(selTags.includes(t)) selTags=selTags.filter(x=>x!==t); else selTags.push(t);
+      b.classList.toggle("on");
+    });
+    document.querySelectorAll("[data-nc]").forEach(b=>b.onclick=()=>{ newTagColor=b.dataset.nc; const v=$("#ntName").value; drawTags(); $("#ntName").value=v; });
+    $("#ntAdd").onclick=async ()=>{
+      const name=$("#ntName").value.trim(); if(!name) return;
+      if(!tagDefsAll().find(d=>d.name===name)) await setTagColor(name,newTagColor);
+      if(!selTags.includes(name)) selTags.push(name);
+      drawTags();
+    };
+    document.querySelectorAll("[data-tcc]").forEach(b=>b.onclick=async ()=>{ await setTagColor(b.dataset.tcc,b.dataset.c); drawTags(); render(); });
+  }
+  drawTags();
   $("#pickImg").onclick=()=>$("#fImgFile").click();
   $("#clrImg").onclick=()=>{ img=""; $("#imgPrev").style.display="none"; $("#clrImg").style.display="none"; };
   $("#fImgFile").onchange=ev=>{
@@ -438,15 +484,15 @@ function openPicker(already, cb){
 
     // 只顯示實際有動作的肌群 / 標籤
     const usedCats=CATS.filter(c=>DB.exercises.some(e=>e.cats.includes(c)));
-    const usedTags=TAGS.filter(t=>DB.exercises.some(e=>(e.tags||[]).includes(t)));
+    const usedTags=tagDefsAll().map(d=>d.name).filter(t=>DB.exercises.some(e=>(e.tags||[]).includes(t)));
     const catChips=[`<button class="fchip ${!fCat?'on':''}" data-fc="">全部部位</button>`,
       ...usedCats.map(c=>`<button class="fchip ${fCat===c?'on':''}" data-fc="${c}">${c}</button>`)].join("");
     const tagChips=[`<button class="fchip ${!fTag?'on':''}" data-ft="">全部標籤</button>`,
-      ...usedTags.map(t=>`<button class="fchip tagsel ${fTag===t?'on':''}" data-ft="${t}">${t}</button>`)].join("");
+      ...usedTags.map(t=>`<button class="fchip tagsel ${tagCls(t)} ${fTag===t?'on':''}" data-ft="${t}">${t}</button>`)].join("");
 
     const rows=list.map(e=>{
       const inMenu=already.includes(e.id);
-      const tags=(e.tags||[]).map(t=>`<span class="tag-chip">${esc(t)}</span>`).join("");
+      const tags=(e.tags||[]).map(t=>`<span class="tag-chip ${tagCls(t)}">${esc(t)}</span>`).join("");
       return `<label class="pick">
         <input type="checkbox" data-p="${e.id}" ${picked.has(e.id)?'checked':''} ${inMenu?'disabled':''}>
         <div style="flex:1; min-width:0"><div class="ex-name">${esc(e.name)} ${inMenu?'<span class="badge">已在菜單</span>':''}</div>

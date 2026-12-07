@@ -11,7 +11,7 @@ const CACHE_KEY = "fitness_cache_v1";                                   // 離�
 const LEGACY_KEYS = ["fitness_data_v3","fitness_data_v2","fitness_data_v1"]; // 舊版存在瀏覽器的資料,首次登入時搬上雲
 let sb = null;
 let USER = null;
-let DB = { exercises: [], menus: [] };
+let DB = { exercises: [], menus: [], tagDefs: [] };
 
 // 一定要用 uuid:Postgres 的 id 欄位是 uuid 型別
 function uid(){
@@ -54,7 +54,7 @@ async function signVideos(list){
 }
 const attachMediaUrls = async list => { await signInto(list,BUCKET,"imagePath","imageData"); await signVideos(list); };
 
-let COL={weight:false,grp:false};   // 資料庫是否已有後加的欄位(menu_items.weight / menus.grp)
+let COL={weight:false,grp:false,pos:false};   // 資料庫是否已有後加的欄位(menu_items.weight / menus.grp)
 async function loadAll(){
   const [ex,me,mi]=await Promise.all([
     sb.from("exercises").select("*").order("created_at",{ascending:false}),
@@ -65,11 +65,16 @@ async function loadAll(){
   if(mi.data.length) COL.weight='weight' in mi.data[0];
   if(me.data.length) COL.grp='grp' in me.data[0];
   const exercises=ex.data.map(rowToEx);
+  if(me.data.length) COL.pos='position' in me.data[0];
+  if(COL.pos) me.data.sort((a,b)=>(a.position-b.position)||(Date.parse(a.created_at)-Date.parse(b.created_at)));   // 依自訂順序;同序號再依建立時間
   const menus=me.data.map(r=>({ id:r.id, name:r.name, notes:r.notes||"", grp:r.grp||"", createdAt:Date.parse(r.created_at)||Date.now(), items:[] }));
   const byId=Object.fromEntries(menus.map(m=>[m.id,m]));
   mi.data.forEach(r=>{ const m=byId[r.menu_id]; if(m) m.items.push({ id:r.id, exId:r.exercise_id, sets:r.sets||"", reps:r.reps||"", weight:r.weight||"" }); });
   await attachMediaUrls(exercises);
-  return { exercises, menus };
+  // 標籤顏色:tag_defs 表還沒建立時不影響其他功能,標籤用預設顏色
+  const td=await sb.from("tag_defs").select("*").order("position",{ascending:true});
+  const tagDefs=td.error?[]:td.data.map(r=>({ id:r.id, name:r.name, color:r.color||"gray" }));
+  return { exercises, menus, tagDefs };
 }
 
 async function uploadImage(exId, dataUrl){
@@ -136,6 +141,7 @@ async function removeExercise(ex){
 async function persistMenu(m){
   const mrow={ id:m.id, name:m.name, notes:m.notes||"",
     created_at:new Date(m.createdAt||Date.now()).toISOString(), updated_at:new Date().toISOString() };
+  if(COL.pos && typeof m.position==="number") mrow.position=m.position;
   if(m.grp||COL.grp) mrow.grp=m.grp||"";      // grp 欄位後來才加:有用到(或欄位已存在)才送
   const a=await sb.from("menus").upsert(mrow);
   if(a.error) throw a.error;
@@ -151,6 +157,15 @@ async function persistMenu(m){
 async function renameMenuGroup(from,to){
   const {error}=await sb.from("menus").update({ grp:to }).eq("grp",from);
   if(error) throw error;
+}
+async function persistTagDef(d,position){
+  const {error}=await sb.from("tag_defs").upsert({ id:d.id, name:d.name, color:d.color, position:position||0 });
+  if(error) throw error;
+}
+async function persistMenuOrder(menus){
+  const rs=await Promise.all(menus.map((m,i)=>sb.from("menus").update({ position:i }).eq("id",m.id)));
+  const bad=rs.find(r=>r.error); if(bad) throw bad.error;
+  COL.pos=true;
 }
 async function removeMenu(id){
   const {error}=await sb.from("menus").delete().eq("id",id);

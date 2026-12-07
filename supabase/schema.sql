@@ -149,3 +149,24 @@ create policy "own videos delete" on storage.objects
 -- ============ 菜單:群組、每個動作的重量 / RPE ============
 alter table public.menus      add column if not exists grp    text not null default '';   -- 菜單群組名稱,空 = 未分組
 alter table public.menu_items add column if not exists weight text not null default '';   -- 重量區間或 RPE,例:60-70kg、RPE 8
+
+-- ============ 標籤顏色 ============
+create table if not exists public.tag_defs (
+  id        uuid primary key default gen_random_uuid(),
+  user_id   uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name      text not null,
+  color     text not null default 'gray',   -- red/orange/amber/green/teal/blue/purple/pink/gray
+  position  int  not null default 0,
+  unique (user_id, name)
+);
+alter table public.tag_defs enable row level security;
+drop policy if exists "own tag_defs" on public.tag_defs;
+create policy "own tag_defs" on public.tag_defs
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+grant select, insert, update, delete on public.tag_defs to authenticated;
+revoke all on public.tag_defs from anon;
+
+-- ============ 菜單排序 ============
+alter table public.menus add column if not exists position int not null default 0;

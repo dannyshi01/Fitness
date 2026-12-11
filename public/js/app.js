@@ -2,6 +2,7 @@
 let TAB = "library";
 let menuSort = false;      // 菜單頁:排序模式
 let libSearch = "";
+let libCat = "";                 // 動作庫目前選的部位篩選
 let libTag = "";                 // 動作庫目前選的標籤篩選(空字串 = 全部)
 
 /* ---------------- 工具 ---------------- */
@@ -164,16 +165,26 @@ function exRow(e){
 function renderLibrary(){
   const searchBox = `<input id="libSearch" placeholder="搜尋動作…" value="${esc(libSearch)}" style="margin-bottom:12px">`;
 
-  // 標籤篩選列:列出實際有動作在用的標籤(含不在預設清單裡的),附上各標籤的動作數
-  const tagCount={};
-  DB.exercises.forEach(e=>(e.tags||[]).forEach(t=>{ tagCount[t]=(tagCount[t]||0)+1; }));
-  const tagList=tagDefsAll().map(d=>d.name).filter(t=>tagCount[t]);
-  if(libTag && !tagCount[libTag]) libTag="";             // 這個標籤已經沒有動作在用,自動取消篩選
+  // 兩層篩選:第一層「部位」、第二層「標籤」,可單選也可一起用;各自的數字是套用另一層之後的動作數
+  const hasTag=(e,t)=>(e.tags||[]).includes(t);
+  const byTag = libTag ? DB.exercises.filter(e=>hasTag(e,libTag)) : DB.exercises;          // 只套標籤 → 算部位數
+  const byCatOnly = libCat ? DB.exercises.filter(e=>e.cats.includes(libCat)) : DB.exercises; // 只套部位 → 算標籤數
+  const catCount={}; byTag.forEach(e=>e.cats.forEach(c=>{ catCount[c]=(catCount[c]||0)+1; }));
+  const tagCount={}; byCatOnly.forEach(e=>(e.tags||[]).forEach(t=>{ tagCount[t]=(tagCount[t]||0)+1; }));
+  const allTags={}; DB.exercises.forEach(e=>(e.tags||[]).forEach(t=>{ allTags[t]=1; }));
+  if(libTag && !allTags[libTag]) libTag="";              // 這個標籤已經沒有動作在用,自動取消篩選
+  const catList=[...CAT_ORDER, ...Object.keys(catCount).filter(c=>!CAT_ORDER.includes(c))].filter(c=>catCount[c]||libCat===c);
+  const tagList=tagDefsAll().map(d=>d.name).filter(t=>tagCount[t]||libTag===t);
+  const catBar = `<div class="pk-flabel">部位</div><div class="filters" id="catBar"><button class="fchip ${!libCat?'on':''}" data-libcat="">全部部位</button>${
+      catList.map(c=>`<button class="fchip ${libCat===c?'on':''}" data-libcat="${esc(c)}">${esc(c)} ${catCount[c]||0}</button>`).join("")}</div>`;
   const tagBar = tagList.length
-    ? `<div class="filters" id="tagBar"><button class="fchip ${!libTag?'on':''}" data-libtag="">全部標籤</button>${
-        tagList.map(t=>`<button class="fchip tagsel ${tagCls(t)} ${libTag===t?'on':''}" data-libtag="${esc(t)}">${esc(t)} ${tagCount[t]}</button>`).join("")}</div>`
+    ? `<div class="pk-flabel">標籤</div><div class="filters" id="tagBar"><button class="fchip ${!libTag?'on':''}" data-libtag="">全部標籤</button>${
+        tagList.map(t=>`<button class="fchip tagsel ${tagCls(t)} ${libTag===t?'on':''}" data-libtag="${esc(t)}">${esc(t)} ${tagCount[t]||0}</button>`).join("")}</div>`
     : "";
-  const pool = libTag ? DB.exercises.filter(e=>(e.tags||[]).includes(libTag)) : DB.exercises;
+  const filterBars = catBar + tagBar;
+  const pool = DB.exercises.filter(e=>(!libCat||e.cats.includes(libCat)) && (!libTag||hasTag(e,libTag)));
+  const filtering = !!(libCat||libTag);
+  const fdesc = [libCat?`部位「${esc(libCat)}」`:"", libTag?`標籤「${esc(libTag)}」`:""].filter(Boolean).join(" + ");
 
   // 搜尋模式:跨分類平鋪結果(同時套用標籤篩選)
   if(libSearch.trim()){
@@ -181,27 +192,27 @@ function renderLibrary(){
     const hits=pool.filter(e=>e.name.toLowerCase().includes(q)||(e.notes||"").toLowerCase().includes(q))
       .sort((a,b)=>b.createdAt-a.createdAt);
     const rows = hits.length ? hits.map(exRow).join("")
-      : `<div class="empty">找不到「${esc(libSearch)}」${libTag?`(標籤:${esc(libTag)})`:""}</div>`;
-    return `${searchBox}${tagBar}<div class="hint" style="margin:2px 2px 10px">搜尋結果 ${hits.length} 筆${libTag?`・標籤:${esc(libTag)}`:""}</div><div class="card" style="padding:2px 12px">${rows}</div>`;
+      : `<div class="empty">找不到「${esc(libSearch)}」${filtering?`(${fdesc})`:""}</div>`;
+    return `${searchBox}${filterBars}<div class="hint" style="margin:2px 2px 10px">搜尋結果 ${hits.length} 筆${filtering?`・${fdesc}`:""}</div><div class="card" style="padding:2px 12px">${rows}</div>`;
   }
 
   // 分組收合模式(有選標籤時,各肌群自動展開,直接看到結果)
   const byCat={};
-  pool.forEach(e=>{ const k=(CAT_ORDER.includes(e.cats[0])?e.cats[0]:"其他"); (byCat[k]=byCat[k]||[]).push(e); });
-  const order=[...CAT_ORDER,"其他"];
+  pool.forEach(e=>{ const k=libCat || (CAT_ORDER.includes(e.cats[0])?e.cats[0]:"其他"); (byCat[k]=byCat[k]||[]).push(e); });
+  const order=[...CAT_ORDER,...Object.keys(byCat).filter(c=>!CAT_ORDER.includes(c)),"其他"].filter((c,i,a)=>a.indexOf(c)===i);
   const groups = order.filter(c=>byCat[c]&&byCat[c].length).map(c=>{
     const rows = byCat[c].sort((a,b)=>b.createdAt-a.createdAt).map(exRow).join("");
-    return `<details class="card grp"${libTag?' open':''}>
+    return `<details class="card grp"${filtering?' open':''}>
       <summary><span class="grp-name">${esc(c)}</span>
         <span class="grp-count">${byCat[c].length}</span></summary>
       <div class="grp-body">${rows}</div>
     </details>`;
   }).join("");
 
-  const hint = libTag
-    ? `標籤「${esc(libTag)}」共 ${pool.length} 個動作 · 點上方「全部標籤」或再點一次標籤可取消`
-    : `共 ${DB.exercises.length} 個動作 · 點分類展開 · 點標籤可篩選 · 點右下 ＋ 新增`;
-  return `${searchBox}${tagBar}
+  const hint = filtering
+    ? `${fdesc}共 ${pool.length} 個動作 · 點「全部」或再點一次可取消`
+    : `共 ${DB.exercises.length} 個動作 · 點分類展開 · 可依部位與標籤篩選 · 點右下 ＋ 新增`;
+  return `${searchBox}${filterBars}
     <div class="hint" style="margin:2px 2px 12px">${hint}</div>
     ${groups || '<div class="empty">還沒有動作,點右下 ＋ 新增</div>'}`;
 }
@@ -227,6 +238,7 @@ function wire(){
     }catch(err){ alert("更新失敗:"+errMsg(err)); }
   });
   // 標籤篩選列
+  document.querySelectorAll("[data-libcat]").forEach(b=>b.onclick=()=>{ libCat=(libCat===b.dataset.libcat)?"":b.dataset.libcat; render(); });
   document.querySelectorAll("[data-libtag]").forEach(b=>b.onclick=()=>{ libTag=b.dataset.libtag; render(); });
   // 直接點動作列上的標籤:篩選(再點一次取消),不會打開詳情
   document.querySelectorAll("[data-tagf]").forEach(b=>b.onclick=ev=>{

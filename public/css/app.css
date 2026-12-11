@@ -72,8 +72,8 @@ label{display:block; font-family:var(--display); font-size:12px; color:var(--mut
 .sw{width:26px; height:26px; border-radius:50%; background:var(--tc); border:2px solid transparent; padding:0; box-shadow:0 0 0 1px var(--hair);}
 .sw.on{border-color:var(--bg); box-shadow:0 0 0 2px var(--tc);}
 .tagedit{border-top:1px solid var(--hair); padding:10px 0;}
-.mi-ic{display:inline-flex; gap:5px; color:var(--muted); flex-shrink:0; align-items:center;}
-.mi-ic svg{width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round;}
+.mi-ic{display:inline-flex; gap:6px; color:var(--accent); flex-shrink:0; align-items:center;}
+.mi-ic svg{width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round;}
 .pk-flabel{font-family:var(--display); font-size:11px; color:var(--muted); margin:6px 2px 6px; letter-spacing:.06em; text-transform:uppercase; font-weight:600;}
 .tabbar{
   flex:none; z-index:30; display:flex;

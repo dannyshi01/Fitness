@@ -157,7 +157,7 @@ function exRow(e){
       ${tags?`<div class="chips" style="margin-top:3px">${tags}</div>`:""}
       ${meta?`<div class="ex-meta">${esc(meta)}</div>`:""}
     </div>
-    ${(nVid||e.imageData)?`<span class="mi-ic">${nVid?ICO_VIDEO:""}${e.imageData?ICO_IMG:""}</span>`:""}
+    ${(nVid||e.sourceUrl||e.imageData)?`<span class="mi-ic">${(nVid||e.sourceUrl)?ICO_VIDEO:""}${e.imageData?ICO_IMG:""}</span>`:""}
     <span class="chev">›</span>
   </div>`;
 }
